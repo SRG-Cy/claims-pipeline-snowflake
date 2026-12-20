@@ -1,0 +1,7 @@
+data/
+.env
+profiles.yml
+*.p8
+target/
+logs/
+.venv/
