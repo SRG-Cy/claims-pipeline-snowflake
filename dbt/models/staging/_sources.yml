@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: clean
+    description: "Built by sql/03_clean.sql: newest version of each claim and transaction."
+    database: CLAIMS_DW
+    schema: CLEAN
+    tables:
+      - name: claims
+        columns:
+          - name: claim_id
+            data_tests: [unique, not_null]
+      - name: claims_transactions
+        columns:
+          - name: transaction_id
+            data_tests: [unique, not_null]
+
+  - name: raw
+    description: "Reference tables loaded once by sql/01_raw.sql (all columns STRING)."
+    database: CLAIMS_DW
+    schema: RAW
+    tables:
+      - name: patients
+      - name: payers
+      - name: encounters

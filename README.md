@@ -15,6 +15,8 @@ CSV batches ──COPY INTO──► RAW            everything exactly as it arr
                           Task + MERGE ──► CLEAN    one typed row per claim / transaction,
                                                      always the newest version
 manifests ───COPY INTO──► RAW.MANIFESTS ──► RECON   PASS / WARN / FAIL for every file
+
+CLEAN + RAW reference tables ──dbt──► STAGING (views) ──► MART   star schema for reporting
 ```
 
 ## What it handles
@@ -40,6 +42,7 @@ Because of that, the order files arrive in does not matter.
 |---|---|---|
 | `RAW` | `CLAIMS`, `CLAIMS_TRANSACTIONS`, `PATIENTS`, `PAYERS`, `ENCOUNTERS`, `MANIFESTS` | Every column is `STRING`, so a badly formatted value never blocks a load. Rows are never updated. `FILE_NAME`, `ROW_NUMBER` and `LOADED_AT` trace any row back to its source line. |
 | `CLEAN` | `CLAIMS`, `CLAIMS_TRANSACTIONS` | Typed columns (`TRY_TO_NUMBER`, `TRY_TO_TIMESTAMP_NTZ`). Filled by a MERGE that dedups the input with `QUALIFY ROW_NUMBER()` and updates only when the incoming version is newer. |
+| `STAGING`, `MART` | dbt models: `fct_claim`, `dim_patient`, `dim_payer`, `dim_date` | Built by dbt from CLEAN and the RAW reference tables. One row per claim in `fct_claim`, with charges and payments summed from its transaction lines. The payer comes from the claim's encounter, because 819 claims have no primary insurance ID but every encounter has a payer. |
 | `RECON` | `BATCH_RECON` view | Compares each file with its manifest line: row count and, for transactions, the total of CHARGE amounts. A `FULL OUTER JOIN` catches both missing files and files with no manifest line. |
 
 ## How I tested it
@@ -51,6 +54,8 @@ Because of that, the order files arrive in does not matter.
 | Resending the 4 January batch, which contains a stale version of a corrected claim, with `COPY ... FORCE = TRUE`, then running the tasks | CLEAN unchanged: the corrected charge stayed at 27.75, not the stale 29.21 |
 | Rebuilding "newest version per row" from all of RAW and comparing with CLEAN using `MINUS` in both directions | 0 rows each way, for claims and transactions |
 | A batch file with its last row cut off, and a manifest still saying 122 rows | `BATCH_RECON`: FAIL, "rows: expected 122, got 121" |
+
+| `dbt build`: 33 models and tests, including keys, links from every claim to a real patient, payer and date, and a test that the total charge in `fct_claim` equals CLEAN | 33 of 33 passed |
 
 Final reconciliation: **20 PASS, 2 WARN** (the 4 January files, delivered twice on purpose)
 **and 1 FAIL** (the cut-off file).
@@ -64,6 +69,11 @@ The first batch load said "0 files processed" without an error. The pattern was
 `'.*claims_20*[.]csv'`. In a regular expression `*` repeats only the character before it, so
 `20*` means "2 followed by zeros", and no dated file matched. The fix was `'.*claims_20.*[.]csv'`.
 Since then I test every load pattern with `LIST @stage PATTERN = '...'` before running `COPY`.
+
+A second one: dbt's key-pair login failed with "JWT token is invalid" although the key's fingerprint
+matched. The failed attempts were missing from the login history, which meant Snowflake could not tell
+which user dbt claimed to be. `DESC USER` showed why: the login name was the email address, not the
+user name. dbt's `user:` must be the login name.
 
 ## Rebuild it
 
@@ -80,6 +90,8 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
    to the stage, then run [sql/02_batches.sql](sql/02_batches.sql).
 5. Run [sql/03_clean.sql](sql/03_clean.sql): CLEAN tables, streams, backfill MERGE, tasks and the checks.
 6. Run [sql/04_recon.sql](sql/04_recon.sql): manifests and the reconciliation view.
+7. Build the star schema with dbt (dbt-core and dbt-snowflake, Python 3.13): add a `claims_dbt`
+   profile to `~/.dbt/profiles.yml` using key-pair authentication, then run `dbt build` in [dbt/](dbt/).
 
 `data/` is not in the repository. Everything in it can be regenerated from steps 1 and 3.
 
@@ -100,10 +112,9 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 - [tools/make_batches.py](tools/make_batches.py) was written by Claude (Anthropic) as test equipment:
   it only creates the messy input.
 - I built and ran the pipeline in Snowflake, with Claude as a tutor: it set each task and reviewed my
-  SQL, and supplied much of the CLEAN and RECON SQL, which I ran, tested and debugged.
+  SQL, and supplied much of the CLEAN and RECON SQL and the dbt project, which I ran, tested and debugged.
 
 ## Next
 
-- dbt star schema on top of CLEAN (`fct_claim`, `dim_patient`, `dim_payer`, `dim_date`) with tests
 - Role-based access with masking of patient names and dates of birth
 - A Power BI page of claim cost by payer and month

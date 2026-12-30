@@ -1,0 +1,16 @@
+version: 2
+
+models:
+  - name: stg_claim_transactions
+    columns:
+      - name: transaction_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['CHARGE', 'PAYMENT', 'TRANSFERIN', 'TRANSFEROUT', 'ADJUSTMENT']
+  - name: stg_encounters
+    columns:
+      - name: encounter_id
+        data_tests: [unique, not_null]
+      - name: payer_id
+        data_tests: [not_null]
