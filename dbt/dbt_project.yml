@@ -15,3 +15,5 @@ models:
     marts:
       +schema: mart           # the star schema reports read from
       +materialized: table
+      +grants:
+        select: ["CLAIMS_ANALYST"]   # analysts read MART only (re-granted on every rebuild)

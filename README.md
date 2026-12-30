@@ -42,7 +42,7 @@ Because of that, the order files arrive in does not matter.
 |---|---|---|
 | `RAW` | `CLAIMS`, `CLAIMS_TRANSACTIONS`, `PATIENTS`, `PAYERS`, `ENCOUNTERS`, `MANIFESTS` | Every column is `STRING`, so a badly formatted value never blocks a load. Rows are never updated. `FILE_NAME`, `ROW_NUMBER` and `LOADED_AT` trace any row back to its source line. |
 | `CLEAN` | `CLAIMS`, `CLAIMS_TRANSACTIONS` | Typed columns (`TRY_TO_NUMBER`, `TRY_TO_TIMESTAMP_NTZ`). Filled by a MERGE that dedups the input with `QUALIFY ROW_NUMBER()` and updates only when the incoming version is newer. |
-| `STAGING`, `MART` | dbt models: `fct_claim`, `dim_patient`, `dim_payer`, `dim_date` | Built by dbt from CLEAN and the RAW reference tables. One row per claim in `fct_claim`, with charges and payments summed from its transaction lines. The payer comes from the claim's encounter, because 819 claims have no primary insurance ID but every encounter has a payer. |
+| `STAGING`, `MART` | dbt models: `fct_claim`, `dim_patient`, `dim_patient_base`, `dim_payer`, `dim_date` | Built by dbt from CLEAN and the RAW reference tables. One row per claim in `fct_claim`, with charges and payments summed from its transaction lines. The payer comes from the claim's encounter, because 819 claims have no primary insurance ID but every encounter has a payer. |
 | `RECON` | `BATCH_RECON` view | Compares each file with its manifest line: row count and, for transactions, the total of CHARGE amounts. A `FULL OUTER JOIN` catches both missing files and files with no manifest line. |
 
 ## How I tested it
@@ -55,7 +55,8 @@ Because of that, the order files arrive in does not matter.
 | Rebuilding "newest version per row" from all of RAW and comparing with CLEAN using `MINUS` in both directions | 0 rows each way, for claims and transactions |
 | A batch file with its last row cut off, and a manifest still saying 122 rows | `BATCH_RECON`: FAIL, "rows: expected 122, got 121" |
 
-| `dbt build`: 33 models and tests, including keys, links from every claim to a real patient, payer and date, and a test that the total charge in `fct_claim` equals CLEAN | 33 of 33 passed |
+| `dbt build`: 36 models and tests, including keys, links from every claim to a real patient, payer and date, and a test that the total charge in `fct_claim` equals CLEAN | 36 of 36 passed |
+| Querying `dim_patient` as `CLAIMS_ANALYST`, with secondary roles off | names shown as `***`, birth dates as 1 January of the birth year |
 
 Final reconciliation: **20 PASS, 2 WARN** (the 4 January files, delivered twice on purpose)
 **and 1 FAIL** (the cut-off file).
@@ -95,6 +96,24 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 
 `data/` is not in the repository. Everything in it can be regenerated from steps 1 and 3.
 
+## Access and patient data
+
+| Role | Can read | Sees |
+|---|---|---|
+| `CLAIMS_ENGINEER` | RAW, CLEAN, MART | real names and birth dates |
+| `CLAIMS_ANALYST` | MART only | names as `***`, birth dates as 1 January of the birth year |
+
+- **Data minimisation first.** SSN, passport and address never reach MART; reports don't need them.
+- **Masking in a secure view.** The trial account is Standard edition, which has no masking
+  policies (my first attempt failed with "Unsupported feature 'MASKING POLICY'"). So the real values
+  live in `dim_patient_base`, readable by engineers only, and analysts read `dim_patient`, a secure
+  view that checks `CURRENT_ROLE()` on every query. Keeping the birth *year* still allows analysis
+  by age group.
+- **Grants live in dbt** (`+grants`), because dbt recreates tables on every build and a recreated
+  table loses its grants.
+- **Testing access** is done with `USE SECONDARY ROLES NONE`; otherwise the other roles a user holds
+  can make a blocked query succeed.
+
 ## What production would need
 
 - **Stop FAIL batches reaching CLEAN.** Today the reconciliation reports a bad file but the MERGE
@@ -105,6 +124,8 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 - **One pipeline run, not two tasks.** The claims and transactions MERGEs run as separate tasks; a
   task graph would keep them in step.
 - **Reference tables.** Patients, payers and encounters are loaded once, not incrementally.
+- **Masking policies on Enterprise edition.** A policy protects a column wherever it is queried;
+  the secure view only protects queries that go through the view.
 
 ## Credits
 
@@ -116,5 +137,4 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 
 ## Next
 
-- Role-based access with masking of patient names and dates of birth
 - A Power BI page of claim cost by payer and month

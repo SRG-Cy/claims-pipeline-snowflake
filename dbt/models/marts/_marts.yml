@@ -1,7 +1,14 @@
 version: 2
 
 models:
+  - name: dim_patient_base
+    description: "Patients with real names and birth dates. Engineers only."
+    columns:
+      - name: patient_id
+        data_tests: [unique, not_null]
+
   - name: dim_patient
+    description: "Secure view over dim_patient_base: names and birth dates masked unless the role is trusted."
     columns:
       - name: patient_id
         data_tests: [unique, not_null]
