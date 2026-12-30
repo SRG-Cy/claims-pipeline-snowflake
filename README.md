@@ -17,7 +17,12 @@ CSV batches ──COPY INTO──► RAW            everything exactly as it arr
 manifests ───COPY INTO──► RAW.MANIFESTS ──► RECON   PASS / WARN / FAIL for every file
 
 CLEAN + RAW reference tables ──dbt──► STAGING (views) ──► MART   star schema for reporting
+                                                            │ CSV extract, as CLAIMS_ANALYST
+                                                            ▼
+                                                          Power BI
 ```
+
+![Power BI page: claims cost from 2015 by year, payer and age group](powerbi/report.png)
 
 ## What it handles
 
@@ -57,6 +62,7 @@ Because of that, the order files arrive in does not matter.
 
 | `dbt build`: 36 models and tests, including keys, links from every claim to a real patient, payer and date, and a test that the total charge in `fct_claim` equals CLEAN | 36 of 36 passed |
 | Querying `dim_patient` as `CLAIMS_ANALYST`, with secondary roles off | names shown as `***`, birth dates as 1 January of the birth year |
+| Power BI totals recomputed from the exported MART data | all 11,572 claims and 17,236,500.22 charged; 2015 onwards: 7,165 claims and 11,511,983.85 charged, matching the cards; same payer ranking |
 
 Final reconciliation: **20 PASS, 2 WARN** (the 4 January files, delivered twice on purpose)
 **and 1 FAIL** (the cut-off file).
@@ -94,6 +100,9 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 7. Build the star schema with dbt (dbt-core and dbt-snowflake, Python 3.13): add a `claims_dbt`
    profile to `~/.dbt/profiles.yml` using key-pair authentication, then run `dbt build` in [dbt/](dbt/).
 
+8. Export `FCT_CLAIM`, `DIM_PATIENT`, `DIM_PAYER` and `DIM_DATE` as CSV while using the
+   `CLAIMS_ANALYST` role, and point [powerbi/claims_report.pbix](powerbi/claims_report.pbix) at them.
+
 `data/` is not in the repository. Everything in it can be regenerated from steps 1 and 3.
 
 ## Access and patient data
@@ -114,6 +123,20 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 - **Testing access** is done with `USE SECONDARY ROLES NONE`; otherwise the other roles a user holds
   can make a blocked query succeed.
 
+## Report
+
+[powerbi/claims_report.pbix](powerbi/claims_report.pbix): one page over the MART star schema, with
+claims, charged, paid and paid % cards, cost by year, payer and age group, and slicers for year
+and encounter class.
+
+- **Data comes from CSV extracts of MART, exported as `CLAIMS_ANALYST`,** so the names inside the
+  file are already masked. A live connection needed a password login, which may also require MFA;
+  extracts keep the report working after the Snowflake trial ends.
+- **Age group uses the masked birth date.** Analysts only see 1 January of the birth year, and the
+  year is all an age band needs.
+- **Paid % is about 100%** because Synthea's synthetic payments settle almost every charge. Real
+  claims would show denials and patient balances.
+
 ## What production would need
 
 - **Stop FAIL batches reaching CLEAN.** Today the reconciliation reports a bad file but the MERGE
@@ -133,8 +156,8 @@ You need a Snowflake account (the free trial is enough) with the `SYSADMIN` role
 - [tools/make_batches.py](tools/make_batches.py) was written by Claude (Anthropic) as test equipment:
   it only creates the messy input.
 - I built and ran the pipeline in Snowflake, with Claude as a tutor: it set each task and reviewed my
-  SQL, and supplied much of the CLEAN and RECON SQL and the dbt project, which I ran, tested and debugged.
+  SQL, and supplied much of the CLEAN and RECON SQL and the dbt project, which I ran, tested and debugged. I built the Power BI report.
 
 ## Next
 
-- A Power BI page of claim cost by payer and month
+- Formatting the report: a page title, the Claims and Paid % cards, and an age chart in age order
