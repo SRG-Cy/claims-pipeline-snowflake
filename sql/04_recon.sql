@@ -84,6 +84,10 @@ FULL OUTER JOIN loaded l ON l.data_file = m.data_file;
 SELECT * FROM CLAIMS_DW.RECON.BATCH_RECON ORDER BY batch_date, table_name;
 
 SELECT status, COUNT(*) FROM CLAIMS_DW.RECON.BATCH_RECON GROUP BY status;
+-- result (after the Step 5 broken batch): 20 PASS, 2 WARN, 1 FAIL
+--   WARN: claims_2027-01-04.csv and claims_transactions_2027-01-04.csv, resent on purpose in Task 3
+--   FAIL: claims_2027-01-11.csv, a copy of claims_2027-01-10.csv with its last row cut off;
+--         the manifest says 122 rows, RAW has 121, so the check caught it
 
 WITH newest AS (
     SELECT TRY_TO_NUMBER(amount, 14, 2) AS amount, type
@@ -94,4 +98,6 @@ SELECT
     (SELECT SUM(amount) FROM newest WHERE type = 'CHARGE')                                  AS raw_newest_total,
     (SELECT SUM(amount) FROM CLAIMS_DW.CLEAN.CLAIMS_TRANSACTIONS WHERE type = 'CHARGE')     AS clean_total;
 
+-- Step 5: broken batch test (claims_2027-01-11.csv and its manifest were made by hand in PowerShell)
 SELECT * FROM CLAIMS_DW.RECON.BATCH_RECON WHERE status <> 'PASS';
+-- result: 3 rows - the 2 WARN above and the 1 FAIL for claims_2027-01-11.csv

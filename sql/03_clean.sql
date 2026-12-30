@@ -285,7 +285,7 @@ WITH expected AS (
 SELECT * FROM expected
 MINUS
 SELECT claim_id, status_primary, source_updated_at FROM CLAIMS_DW.CLEAN.CLAIMS;
--- expect: 0 rows
+-- result: 0 rows
 
 -- 8b. In CLEAN but not in the full rebuild (an extra or wrong row)
 WITH expected AS (
@@ -298,7 +298,7 @@ WITH expected AS (
 SELECT claim_id, status_primary, source_updated_at FROM CLAIMS_DW.CLEAN.CLAIMS
 MINUS
 SELECT * FROM expected;
--- expect: 0 rows
+-- result: 0 rows
 
 -- 8c. Rebuild minus CLEAN
 WITH expected AS (
@@ -311,7 +311,7 @@ WITH expected AS (
 SELECT * FROM expected
 MINUS
 SELECT transaction_id, amount, source_updated_at FROM CLAIMS_DW.CLEAN.CLAIMS_TRANSACTIONS;
--- expect: 0 rows
+-- result: 0 rows
 
 -- 8d. CLEAN minus rebuild
 WITH expected AS (
@@ -324,4 +324,8 @@ WITH expected AS (
 SELECT transaction_id, amount, source_updated_at FROM CLAIMS_DW.CLEAN.CLAIMS_TRANSACTIONS
 MINUS
 SELECT * FROM expected;
--- expect: 0 rows
+-- result: 0 rows
+
+-- Leave the tasks off when not testing (new tasks start suspended; this makes it explicit)
+ALTER TASK CLAIMS_DW.CLEAN.MERGE_CLAIMS SUSPEND;
+ALTER TASK CLAIMS_DW.CLEAN.MERGE_CLAIMS_TRANSACTIONS SUSPEND;
